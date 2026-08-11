@@ -13,7 +13,7 @@ endif()
 # =============================================================
 # 项目设置 — C (gSOAP) + C++17 (camera/streaming)
 # =============================================================
-project(OnvifIPC VERSION ${PROJECT_VERSION} LANGUAGES C CXX)
+project(OnvifGB28181IPC VERSION ${PROJECT_VERSION} LANGUAGES C CXX)
 set(CMAKE_C_STANDARD   99)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

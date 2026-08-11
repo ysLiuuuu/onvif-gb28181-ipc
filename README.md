@@ -1,8 +1,8 @@
-# ONVIF IPC Server
+# ONVIF + GB28181 IPC Server
 
-基于 Rockchip Linux 的 ONVIF 网络摄像机服务端，面向 Orange Pi 5 Plus
-(RK3588 / aarch64) 开发。项目将 ONVIF、Rockchip 硬件编码、RTSP、GB28181
-和分段录像组合在一个可部署的 IPC 服务中。
+基于 Rockchip Linux 的 ONVIF + GB28181 双协议网络摄像机服务端，面向
+Orange Pi 5 Plus (RK3588 / aarch64) 开发。项目将 ONVIF 设备管理、GB28181
+国标接入、Rockchip 硬件编码、RTSP 和分段录像组合在一个可部署的 IPC 服务中。
 
 当前版本：**0.1.0**（见 [`VERSION`](VERSION) 和
 [`CHANGELOG.md`](CHANGELOG.md)）。
