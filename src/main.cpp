@@ -32,11 +32,9 @@
 
 /* onvif_process_run() 在纯 C 文件 src/onvif/onvif_main.c 中实现 */
 extern "C" {
-    void onvif_process_run(const char *ip, int port,
-                           const char *username, const char *password);
-    void onvif_set_media_config(int width, int height, int fps,
-                                int bitrate_kbps, int gop, int rtsp_port,
-                                const char *app, const char *stream);
+void onvif_process_run(const char* ip, int port, const char* username, const char* password);
+void onvif_set_media_config(int width, int height, int fps, int bitrate_kbps, int gop,
+                            int rtsp_port, const char* app, const char* stream);
 }
 
 /* =========================================================================
@@ -51,8 +49,7 @@ static void sig_handler(int /*sig*/) {
 /* =========================================================================
  * main
  * ========================================================================= */
-int main(int argc, char *argv[])
-{
+int main(int argc, char* argv[]) {
     if (argc > 2) {
         std::fprintf(stderr, "Usage: %s [app_config.json]\n", argv[0]);
         return 2;
@@ -65,12 +62,10 @@ int main(int argc, char *argv[])
         return 2;
     }
 
-    const char *ip = config.device_ip.c_str();
-    onvif_set_media_config(config.streaming.width, config.streaming.height,
-                           config.streaming.fps,
-                           config.streaming.bps_target / 1000,
-                           config.streaming.gop, config.streaming.rtsp_port,
-                           config.streaming.zlm_app.c_str(),
+    const char* ip = config.device_ip.c_str();
+    onvif_set_media_config(config.streaming.width, config.streaming.height, config.streaming.fps,
+                           config.streaming.bps_target / 1000, config.streaming.gop,
+                           config.streaming.rtsp_port, config.streaming.zlm_app.c_str(),
                            config.streaming.zlm_stream.c_str());
 
     spdlog::info("Starting ONVIF Device Server");
@@ -89,14 +84,13 @@ int main(int argc, char *argv[])
 
     if (pid == 0) {
         /* ── 子进程: ONVIF 协议（HTTP + UDP Discovery） ── */
-        onvif_process_run(ip, config.onvif.http_port,
-                          config.onvif.username.c_str(),
+        onvif_process_run(ip, config.onvif.http_port, config.onvif.username.c_str(),
                           config.onvif.password.c_str());
         return 0;
     }
 
     /* ── 父进程: 摄像头采集 + RTSP 推流 ──────────────── */
-    std::signal(SIGINT,  sig_handler);
+    std::signal(SIGINT, sig_handler);
     std::signal(SIGTERM, sig_handler);
 
     StreamingServer srv;
@@ -112,14 +106,12 @@ int main(int argc, char *argv[])
     }
 
     GB28181Client gb;
-    if (!gb.start(config.gb28181,
-                  [&srv](const std::string &host, uint16_t port,
-                         const std::string &ssrc, bool tcp) {
-                      srv.start_gb28181_rtp(host, port, ssrc, tcp);
-                  },
-                  [&srv](const std::string &ssrc) {
-                      srv.stop_gb28181_rtp(ssrc);
-                  })) {
+    if (!gb.start(
+            config.gb28181,
+            [&srv](const std::string& host, uint16_t port, const std::string& ssrc, bool tcp) {
+                srv.start_gb28181_rtp(host, port, ssrc, tcp);
+            },
+            [&srv](const std::string& ssrc) { srv.stop_gb28181_rtp(ssrc); })) {
         spdlog::error("[gb28181] startup failed; ONVIF/RTSP remain available");
     }
 

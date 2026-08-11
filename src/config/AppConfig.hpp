@@ -20,7 +20,6 @@ struct AppConfig {
 };
 
 class AppConfigLoader {
-public:
-    static bool load(const std::string &path, AppConfig &config,
-                     std::string &error);
+  public:
+    static bool load(const std::string& path, AppConfig& config, std::string& error);
 };

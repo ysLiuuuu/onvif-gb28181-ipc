@@ -12,23 +12,27 @@ extern "C" {
 #endif
 
 /* WS-Security Password type URIs */
-#define WSSE_PASSWORD_TEXT   "http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-username-token-profile-1.0#PasswordText"
-#define WSSE_PASSWORD_DIGEST "http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-username-token-profile-1.0#PasswordDigest"
+#define WSSE_PASSWORD_TEXT                                                                         \
+    "http://docs.oasis-open.org/wss/2004/01/"                                                      \
+    "oasis-200401-wss-username-token-profile-1.0#PasswordText"
+#define WSSE_PASSWORD_DIGEST                                                                       \
+    "http://docs.oasis-open.org/wss/2004/01/"                                                      \
+    "oasis-200401-wss-username-token-profile-1.0#PasswordDigest"
 
 struct wsse__Password {
-    char *__item;  /* the actual password / digest value */
-    char *Type;    /* WSSE_PASSWORD_TEXT or WSSE_PASSWORD_DIGEST URI */
+    char* __item; /* the actual password / digest value */
+    char* Type;   /* WSSE_PASSWORD_TEXT or WSSE_PASSWORD_DIGEST URI */
 };
 
 struct wsse__UsernameToken {
-    char *Username;
-    struct wsse__Password *Password;
-    char *Nonce;         /* base64-encoded nonce (for PasswordDigest) */
-    char *wsu__Created;  /* xsd:dateTime creation timestamp */
+    char* Username;
+    struct wsse__Password* Password;
+    char* Nonce;        /* base64-encoded nonce (for PasswordDigest) */
+    char* wsu__Created; /* xsd:dateTime creation timestamp */
 };
 
 struct wsse__Security {
-    struct wsse__UsernameToken *UsernameToken;
+    struct wsse__UsernameToken* UsernameToken;
 };
 
 /*
@@ -36,10 +40,9 @@ struct wsse__Security {
  * low-level XML reader.  Implemented in src/auth.c.
  * Returns the allocated struct on success, NULL on parse error.
  */
-struct soap;  /* forward declaration — avoid pulling in stdsoap2.h here */
-struct wsse__Security *soap_in_wsse_security(struct soap *soap,
-                                             const char *tag,
-                                             struct wsse__Security **pp);
+struct soap; /* forward declaration — avoid pulling in stdsoap2.h here */
+struct wsse__Security* soap_in_wsse_security(struct soap* soap, const char* tag,
+                                             struct wsse__Security** pp);
 
 #ifdef __cplusplus
 }

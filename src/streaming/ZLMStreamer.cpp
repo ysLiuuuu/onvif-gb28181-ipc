@@ -29,8 +29,7 @@
  * ZLM 的 EventPoller（事件循环线程池）是单例，首次构造 MultiMediaSourceMuxer
  * 或 TcpServer 时自动初始化，无需显式调用。
  * ========================================================================= */
-bool ZLMStreamer::init(uint16_t rtsp_port)
-{
+bool ZLMStreamer::init(uint16_t rtsp_port) {
     rtsp_port_ = rtsp_port;
     spdlog::info("[zlm] 初始化 (源码级 C++ 集成), RTSP 端口 {}", rtsp_port_);
     return true;
@@ -39,9 +38,8 @@ bool ZLMStreamer::init(uint16_t rtsp_port)
 /* =========================================================================
  * create_source()
  * ========================================================================= */
-bool ZLMStreamer::create_source(const std::string& app, const std::string& stream)
-{
-    app_    = app;
+bool ZLMStreamer::create_source(const std::string& app, const std::string& stream) {
+    app_ = app;
     stream_ = stream;
 
     /* 1. 创建多路复用器
@@ -55,12 +53,12 @@ bool ZLMStreamer::create_source(const std::string& app, const std::string& strea
      * 创建后内部会向全局 MediaSource 表注册 RtspMediaSource 等，
      * 客户端 DESCRIBE 时通过 (vhost, app, stream) 三元组查到本流。*/
     mediakit::ProtocolOption option;
-    option.enable_hls  = false;
-    option.enable_mp4  = false;
+    option.enable_hls = false;
+    option.enable_mp4 = false;
     option.enable_rtsp = true;
     option.enable_rtmp = false;
     option.enable_fmp4 = false;
-    option.enable_ts   = false;
+    option.enable_ts = false;
     muxer_ = std::make_shared<mediakit::MultiMediaSourceMuxer>(
         mediakit::MediaTuple("__defaultVhost__", app, stream), 0.0f, option);
 
@@ -91,7 +89,7 @@ bool ZLMStreamer::create_source(const std::string& app, const std::string& strea
     rtsp_server_ = std::make_shared<toolkit::TcpServer>();
     try {
         rtsp_server_->start<mediakit::RtspSession>(rtsp_port_);
-    } catch (const std::exception &ex) {
+    } catch (const std::exception& ex) {
         spdlog::error("[zlm] RTSP 服务器启动失败 (端口 {})", rtsp_port_);
         spdlog::error("[zlm] {}", ex.what());
         return false;
@@ -117,23 +115,22 @@ bool ZLMStreamer::create_source(const std::string& app, const std::string& strea
  *   → H264RtpEncoder::inputFrame()  按 MTU 切片、打 RTP 头
  *   → RtspMediaSource::onWrite()    写环形缓冲，推给已连接的 RtspSession
  * ========================================================================= */
-void ZLMStreamer::push_h264(const uint8_t* data, int len,
-                             uint64_t dts_ms, uint64_t pts_ms)
-{
-    if (!muxer_) return;
+void ZLMStreamer::push_h264(const uint8_t* data, int len, uint64_t dts_ms, uint64_t pts_ms) {
+    if (!muxer_)
+        return;
 
-    auto frame = mediakit::Factory::getFrameFromPtr(
-        mediakit::CodecH264, reinterpret_cast<const char *>(data),
-        static_cast<size_t>(len), dts_ms, pts_ms);
+    auto frame =
+        mediakit::Factory::getFrameFromPtr(mediakit::CodecH264, reinterpret_cast<const char*>(data),
+                                           static_cast<size_t>(len), dts_ms, pts_ms);
     if (frame) {
         muxer_->inputFrame(frame);
     }
 }
 
-void ZLMStreamer::start_gb28181_rtp(const std::string &dst_ip, uint16_t dst_port,
-                                     const std::string &ssrc, bool tcp)
-{
-    if (!muxer_) return;
+void ZLMStreamer::start_gb28181_rtp(const std::string& dst_ip, uint16_t dst_port,
+                                    const std::string& ssrc, bool tcp) {
+    if (!muxer_)
+        return;
     mediakit::MediaSourceEvent::SendRtpArgs args;
     args.data_type = mediakit::MediaSourceEvent::SendRtpArgs::kRtpPS;
     args.con_type = tcp ? mediakit::MediaSourceEvent::SendRtpArgs::kTcpActive
@@ -142,23 +139,25 @@ void ZLMStreamer::start_gb28181_rtp(const std::string &dst_ip, uint16_t dst_port
     args.dst_port = dst_port;
     args.ssrc = ssrc;
     args.pt = 96;
-    muxer_->startSendRtp(args, [dst_ip, dst_port, ssrc](uint16_t local_port,
-                                                        const toolkit::SockException &ex) {
-        if (ex) spdlog::error("[gb28181] RTP start failed ssrc={}: {}", ssrc, ex.what());
-        else spdlog::info("[gb28181] PS/RTP {} -> {}:{} ssrc={}", local_port, dst_ip, dst_port, ssrc);
-    });
+    muxer_->startSendRtp(
+        args, [dst_ip, dst_port, ssrc](uint16_t local_port, const toolkit::SockException& ex) {
+            if (ex)
+                spdlog::error("[gb28181] RTP start failed ssrc={}: {}", ssrc, ex.what());
+            else
+                spdlog::info("[gb28181] PS/RTP {} -> {}:{} ssrc={}", local_port, dst_ip, dst_port,
+                             ssrc);
+        });
 }
 
-void ZLMStreamer::stop_gb28181_rtp(const std::string &ssrc)
-{
-    if (muxer_) muxer_->stopSendRtp(ssrc);
+void ZLMStreamer::stop_gb28181_rtp(const std::string& ssrc) {
+    if (muxer_)
+        muxer_->stopSendRtp(ssrc);
 }
 
 /* =========================================================================
  * destroy()
  * ========================================================================= */
-void ZLMStreamer::destroy()
-{
+void ZLMStreamer::destroy() {
     if (rtsp_server_) {
         rtsp_server_.reset();
     }

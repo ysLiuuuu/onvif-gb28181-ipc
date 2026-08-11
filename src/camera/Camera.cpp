@@ -3,8 +3,7 @@
 
 class RockchipCamera;
 
-std::unique_ptr<Camera> Camera::create(MPP_FORMAT format)
-{
+std::unique_ptr<Camera> Camera::create(MPP_FORMAT format) {
     if (format == RK_MPP) {
         return std::unique_ptr<Camera>(new RockchipCamera());
     }

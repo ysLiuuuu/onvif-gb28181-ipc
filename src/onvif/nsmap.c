@@ -1,1 +1,1 @@
-#include "wsdd.nsmap"   /* 这里真正定义 struct Namespace namespaces[] */
+#include "wsdd.nsmap" /* 这里真正定义 struct Namespace namespaces[] */

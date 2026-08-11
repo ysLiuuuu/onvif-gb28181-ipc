@@ -22,28 +22,30 @@
 
 struct StreamingConfig {
     /* 摄像头参数 */
-    std::string device_path  = CAM_DEVICE_PATH;
-    int         width        = CAM_WIDTH;
-    int         height       = CAM_HEIGHT;
-    int         fps          = CAM_FPS;
-    int         buffer_count = CAM_BUFFER_COUNT;
-    int         bps_target   = CAM_BPS_TARGET;
-    int         bps_max      = CAM_BPS_MAX;
-    int         bps_min      = CAM_BPS_MIN;
-    int         gop          = CAM_GOP;
+    std::string device_path = CAM_DEVICE_PATH;
+    int width = CAM_WIDTH;
+    int height = CAM_HEIGHT;
+    int fps = CAM_FPS;
+    int buffer_count = CAM_BUFFER_COUNT;
+    int bps_target = CAM_BPS_TARGET;
+    int bps_max = CAM_BPS_MAX;
+    int bps_min = CAM_BPS_MIN;
+    int gop = CAM_GOP;
     /* ZLMediaKit 流参数 */
-    int         rtsp_port       = RTSP_PORT;
-    std::string zlm_app         = "live";
-    std::string zlm_stream      = "main";
+    int rtsp_port = RTSP_PORT;
+    std::string zlm_app = "live";
+    std::string zlm_stream = "main";
     RecordingConfig recording;
 };
 
 class StreamingServer {
-public:
-    StreamingServer()  = default;
-    ~StreamingServer() { stop(); }
+  public:
+    StreamingServer() = default;
+    ~StreamingServer() {
+        stop();
+    }
 
-    StreamingServer(const StreamingServer&)            = delete;
+    StreamingServer(const StreamingServer&) = delete;
     StreamingServer& operator=(const StreamingServer&) = delete;
 
     /* 启动 ZLMediaKit 环境 + camera 采集线程 */
@@ -55,20 +57,24 @@ public:
     /* 停止所有线程，安全幂等 */
     void stop();
 
-    bool is_running() const { return running_.load(); }
-    void start_gb28181_rtp(const std::string &ip, uint16_t port,
-                           const std::string &ssrc, bool tcp) {
+    bool is_running() const {
+        return running_.load();
+    }
+    void start_gb28181_rtp(const std::string& ip, uint16_t port, const std::string& ssrc,
+                           bool tcp) {
         streamer_.start_gb28181_rtp(ip, port, ssrc, tcp);
     }
-    void stop_gb28181_rtp(const std::string &ssrc) { streamer_.stop_gb28181_rtp(ssrc); }
+    void stop_gb28181_rtp(const std::string& ssrc) {
+        streamer_.stop_gb28181_rtp(ssrc);
+    }
 
-private:
+  private:
     void camera_thread_func(const StreamingConfig& cfg);
 
     std::atomic<bool> running_{false};
-    std::thread       camera_thread_;
-    ZLMStreamer       streamer_;
-    Mp4Recorder       recorder_;
+    std::thread camera_thread_;
+    ZLMStreamer streamer_;
+    Mp4Recorder recorder_;
     int active_width_ = 0;
     int active_height_ = 0;
     int active_fps_ = 0;

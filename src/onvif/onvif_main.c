@@ -20,14 +20,14 @@ char* g_device_xaddrs = device_xaddrs;
 // 认证凭据数据库（NULL = 不启用认证，在 main() 中初始化）
 // 使用 auth_db_create() / auth_db_destroy() 管理。
 // 子进程通过 fork 继承父进程内存映像，可安全读取此指针。
-static onvif_user_db_t *g_auth_db = NULL;
+static onvif_user_db_t* g_auth_db = NULL;
 
 // 全局退出标志（volatile 确保信号处理中的修改可见）
 static volatile sig_atomic_t keep_running = 1;
 
 // 信号处理函数
 void signal_handler(int sig) {
-    (void)sig;  // 消除未使用参数警告
+    (void)sig; // 消除未使用参数警告
     keep_running = 0;
     printf("\nReceived shutdown signal, cleaning up...\n");
 }
@@ -44,18 +44,18 @@ void setup_signals() {
     struct sigaction sa;
     sa.sa_handler = signal_handler;
     sigemptyset(&sa.sa_mask);
-    sa.sa_flags = SA_RESTART;  // 重启被中断的系统调用
+    sa.sa_flags = SA_RESTART; // 重启被中断的系统调用
 
-    sigaction(SIGINT, &sa, NULL);   // Ctrl+C
-    sigaction(SIGTERM, &sa, NULL);  // kill 命令
+    sigaction(SIGINT, &sa, NULL);  // Ctrl+C
+    sigaction(SIGTERM, &sa, NULL); // kill 命令
 }
 
 // 从 SOAP Action URI 中提取操作名（最后一个 '/' 后面的部分）
 // 例: "http://www.onvif.org/ver10/device/wsdl/GetCapabilities" → "GetCapabilities"
-static const char *op_name(const char *action)
-{
-    if (!action) return "(unknown)";
-    const char *p = strrchr(action, '/');
+static const char* op_name(const char* action) {
+    if (!action)
+        return "(unknown)";
+    const char* p = strrchr(action, '/');
     return p ? p + 1 : action;
 }
 
@@ -67,16 +67,16 @@ static const char *op_name(const char *action)
 //   - check_auth() 返回 -3 → 密码错误
 //   - check_auth() 返回 -4 → PasswordDigest Nonce 缺失
 // 认证失败时返回 SOAP 错误，gSOAP 将向客户端回送 SOAP Fault。
-static int onvif_check_auth_header(struct soap *soap)
-{
-    const char *action = soap->action;
+static int onvif_check_auth_header(struct soap* soap) {
+    const char* action = soap->action;
     if (!action && soap->header) {
         action = soap->header->wsa5__Action;
-        if (!action) action = soap->header->wsa__Action;
+        if (!action)
+            action = soap->header->wsa__Action;
     }
 
-    const char *op   = op_name(action);
-    const char *host = soap->host[0] ? soap->host : "unknown";
+    const char* op = op_name(action);
+    const char* host = soap->host[0] ? soap->host : "unknown";
 
     if (!g_auth_db) {
         fprintf(stderr, "[ONVIF] %-16s %-35s (auth disabled)\n", host, op);
@@ -92,22 +92,13 @@ static int onvif_check_auth_header(struct soap *soap)
     }
 
     /* 白名单操作：无需认证 */
-    static const char *no_auth_ops[] = {
-        /* ONVIF 规范强制 */
-        "GetSystemDateAndTime",
-        /* 设备发现类 — 客户端启动时枚举服务和能力 */
-        "GetCapabilities",
-        "GetServices",
-        "GetServiceCapabilities",
-        /* 设备信息展示类 — ODM 在登录前填充设备面板所需 */
-        "GetScopes",
-        "GetDeviceInformation",
-        "GetDNS",
-        "GetNetworkInterfaces",
-        "GetHostname",
-        "GetProfiles",
-        NULL
-    };
+    static const char* no_auth_ops[] = {/* ONVIF 规范强制 */
+                                        "GetSystemDateAndTime",
+                                        /* 设备发现类 — 客户端启动时枚举服务和能力 */
+                                        "GetCapabilities", "GetServices", "GetServiceCapabilities",
+                                        /* 设备信息展示类 — ODM 在登录前填充设备面板所需 */
+                                        "GetScopes", "GetDeviceInformation", "GetDNS",
+                                        "GetNetworkInterfaces", "GetHostname", "GetProfiles", NULL};
     if (action) {
         for (int i = 0; no_auth_ops[i]; i++) {
             if (strstr(action, no_auth_ops[i])) {
@@ -184,8 +175,8 @@ void http_service_loop() {
             // accept_timeout 到期且无连接时,gSOAP 返回 SOAP_TCP_ERROR(28)且
             // errnum==0;被信号中断则为 EINTR/EAGAIN/EWOULDBLOCK —— 这些都属正常,
             // 继续循环以周期性检查退出标志。只有 errnum 为真实 errno 时才算严重错误。
-            if (soap.errnum == 0 || soap.errnum == EINTR
-                || soap.errnum == EAGAIN || soap.errnum == EWOULDBLOCK) {
+            if (soap.errnum == 0 || soap.errnum == EINTR || soap.errnum == EAGAIN ||
+                soap.errnum == EWOULDBLOCK) {
                 soap.error = SOAP_OK;
                 continue;
             }
@@ -238,18 +229,20 @@ void udp_discovery_loop() {
     struct ip_mreq mcast;
 
     soap_init2(&soap, SOAP_IO_UDP, SOAP_IO_UDP); //设置接收数据和发送数据都使用UDP协议
-    soap_set_mode(&soap, SOAP_C_UTFSTRING);      //收发都是XML 包含多种字符 使用UTF8编码处理
-    soap_set_namespaces(&soap, namespaces);      //生成/解析 XML 时使用命名空间前缀
+    soap_set_mode(&soap, SOAP_C_UTFSTRING); //收发都是XML 包含多种字符 使用UTF8编码处理
+    soap_set_namespaces(&soap, namespaces); //生成/解析 XML 时使用命名空间前缀
     soap.bind_flags = SO_REUSEADDR;
 
     // 设置 1 秒超时，以便定期检查 keep_running 标志
     soap.recv_timeout = 1;
     soap.send_timeout = 1;
 
-    if (!soap_valid_socket(soap_bind(&soap,
-                                    NULL,       //可以调用设备的所有网卡进行通讯 如我的win主机上有10.xx的真实网卡接口 也有192.xx的vmware网卡接口
-                                    3702,       //应用port
-                                    10)))       //链接队列的长度
+    if (!soap_valid_socket(
+            soap_bind(&soap,
+                      NULL, //可以调用设备的所有网卡进行通讯 如我的win主机上有10.xx的真实网卡接口
+                            //也有192.xx的vmware网卡接口
+                      3702, //应用port
+                      10))) //链接队列的长度
     {
         soap_print_fault(&soap, stderr);
         exit(1);
@@ -304,14 +297,12 @@ void udp_discovery_loop() {
  *   username  — ONVIF 认证用户名（NULL 表示禁用认证）
  *   password  — ONVIF 认证密码
  */
-void onvif_process_run(const char *ip, int port,
-                       const char *username, const char *password)
-{
+void onvif_process_run(const char* ip, int port, const char* username, const char* password) {
     /* 更新设备地址 */
     if (ip) {
         http_port = port;
-        snprintf(device_xaddrs, sizeof(device_xaddrs),
-                 "http://%s:%d/onvif/device_service", ip, port);
+        snprintf(device_xaddrs, sizeof(device_xaddrs), "http://%s:%d/onvif/device_service", ip,
+                 port);
     }
 
     printf("----------------------------------------\n");
@@ -324,7 +315,7 @@ void onvif_process_run(const char *ip, int port,
 
     /* 初始化认证数据库 */
     if (username && password) {
-        const char *creds[] = { username, password, NULL };
+        const char* creds[] = {username, password, NULL};
         g_auth_db = auth_db_create(creds);
         if (!g_auth_db) {
             fprintf(stderr, "[onvif] Failed to create auth database\n");

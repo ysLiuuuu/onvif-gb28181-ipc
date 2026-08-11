@@ -32,17 +32,19 @@
 /* ── ZLMediaKit C++ 头文件 ───────────────────────────────────
  * 这些头文件来自 ZLM 源码树（third_party/ZLMediaKit-src/src/），
  * 由 build_zlm.sh 拉取。CMakeLists.txt 配置 include 路径。*/
-#include "Common/MultiMediaSourceMuxer.h"   // 多路复用器
-#include "Extension/Factory.h"              // H264 Track/Frame 工厂
-#include "Network/TcpServer.h"              // TcpServer 模板
-#include "Rtsp/RtspSession.h"               // RTSP 会话
+#include "Common/MultiMediaSourceMuxer.h" // 多路复用器
+#include "Extension/Factory.h"            // H264 Track/Frame 工厂
+#include "Network/TcpServer.h"            // TcpServer 模板
+#include "Rtsp/RtspSession.h"             // RTSP 会话
 
 class ZLMStreamer {
-public:
-    ZLMStreamer()  = default;
-    ~ZLMStreamer() { destroy(); }
+  public:
+    ZLMStreamer() = default;
+    ~ZLMStreamer() {
+        destroy();
+    }
 
-    ZLMStreamer(const ZLMStreamer&)            = delete;
+    ZLMStreamer(const ZLMStreamer&) = delete;
     ZLMStreamer& operator=(const ZLMStreamer&) = delete;
 
     /*
@@ -61,26 +63,27 @@ public:
      * push_h264() — 推送一帧 H.264（含起始码 0x00000001）。
      * 线程安全：可从 camera 线程直接调用，ZLM 内部用 EventPoller 异步处理。
      */
-    void push_h264(const uint8_t* data, int len,
-                   uint64_t dts_ms, uint64_t pts_ms);
+    void push_h264(const uint8_t* data, int len, uint64_t dts_ms, uint64_t pts_ms);
 
-    void start_gb28181_rtp(const std::string &dst_ip, uint16_t dst_port,
-                           const std::string &ssrc, bool tcp);
-    void stop_gb28181_rtp(const std::string &ssrc);
+    void start_gb28181_rtp(const std::string& dst_ip, uint16_t dst_port, const std::string& ssrc,
+                           bool tcp);
+    void stop_gb28181_rtp(const std::string& ssrc);
 
     /* 销毁，安全幂等 */
     void destroy();
 
-    bool is_ready() const { return muxer_ != nullptr; }
+    bool is_ready() const {
+        return muxer_ != nullptr;
+    }
 
-private:
+  private:
     /* ZLM 核心对象（均用 shared_ptr 管理，析构自动释放）
      * ZLM 的类在全局命名空间，直接用即可。*/
-    mediakit::MultiMediaSourceMuxer::Ptr                 muxer_;
-    mediakit::Track::Ptr                                 track_;
-    toolkit::TcpServer::Ptr                                  rtsp_server_;
+    mediakit::MultiMediaSourceMuxer::Ptr muxer_;
+    mediakit::Track::Ptr track_;
+    toolkit::TcpServer::Ptr rtsp_server_;
 
-    uint16_t    rtsp_port_ = 8554;
+    uint16_t rtsp_port_ = 8554;
     std::string app_;
     std::string stream_;
 };
