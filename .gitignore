@@ -1,0 +1,70 @@
+# Build artifacts
+build*/
+bin/
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+Makefile
+*.o
+*.a
+*.so
+*.dylib
+*.la
+*.pc
+
+# Generated dependency metadata
+**/.deps/
+__pycache__/
+*.py[cod]
+
+# Local runtime configuration and generated dependency prefixes
+config/app_config.json
+third_party/ZLMediaKit-src/
+third_party/ZLMediaKit-build/
+third_party/zlmediakit/
+third_party/ffmpeg-src/
+third_party/ffmpeg-arm64/
+third_party/ffmpeg-link-overlay/
+third_party/osip-src/
+third_party/exosip-src/
+third_party/sip-arm64/
+
+# Local tools, databases, credentials and agent state
+tools/
+.claude/
+.codex/
+
+# Generated files (if not tracked)
+onvif.h.new
+soap*.xml
+
+# Executables
+onvif_discovery_server
+onvif_device_server
+onvif_client
+
+# IDE and editor files
+.vscode/
+.idea/
+*.swp
+*~
+*.swo
+.cache/
+
+# Clangd
+.cache/clangd/
+.cache/
+.clangd
+
+# macOS
+.DS_Store
+
+# Debug files
+*.log
+*.dSYM/
+
+# Local environment and credentials
+.env
+.env.*
+*.pem
+*.key
