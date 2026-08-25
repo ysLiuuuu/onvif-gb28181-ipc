@@ -9,21 +9,14 @@
 #include <thread>
 #include <vector>
 
+#include "config/Config.h"
+
 struct AVFormatContext;
 struct AVStream;
-
-struct RecordingConfig {
-    bool enabled = false;
-    std::string output_dir = "/home/orangepi/recordings";
-    uint32_t segment_duration_seconds = 300;
-    uint32_t segment_size_mb = 256;
-    size_t max_queue_frames = 120;
-};
 
 class Mp4Recorder {
   public:
     ~Mp4Recorder();
-    static bool load_config(const std::string&, RecordingConfig&);
     bool start(const RecordingConfig&, int width, int height, int fps);
     void push_h264(const uint8_t*, size_t, uint64_t pts_ms);
     void stop();

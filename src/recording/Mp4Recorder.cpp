@@ -1,11 +1,8 @@
 #include "Mp4Recorder.hpp"
 #include <algorithm>
 #include <chrono>
-#include <cctype>
 #include <filesystem>
-#include <fstream>
 #include <iomanip>
-#include <map>
 #include <sstream>
 extern "C" {
 #include <libavcodec/avcodec.h>
@@ -16,16 +13,6 @@ extern "C" {
 #include <spdlog/spdlog.h>
 
 namespace {
-std::string trim(std::string s) {
-    auto ws = [](unsigned char c) { return std::isspace(c); };
-    s.erase(s.begin(), std::find_if_not(s.begin(), s.end(), ws));
-    s.erase(std::find_if_not(s.rbegin(), s.rend(), ws).base(), s.end());
-    return s;
-}
-std::string lower(std::string s) {
-    std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return std::tolower(c); });
-    return s;
-}
 std::string fferr(int code) {
     char b[AV_ERROR_MAX_STRING_SIZE]{};
     return av_make_error_string(b, sizeof(b), code);
@@ -69,35 +56,6 @@ bool key_frame(const uint8_t* data, size_t size) {
 
 Mp4Recorder::~Mp4Recorder() {
     stop();
-}
-
-bool Mp4Recorder::load_config(const std::string& path, RecordingConfig& c) {
-    std::ifstream f(path);
-    if (!f)
-        return false;
-    std::map<std::string, std::string> v;
-    std::string line;
-    while (std::getline(f, line)) {
-        line = trim(line);
-        if (line.empty() || line[0] == '#' || line[0] == ';' || line[0] == '[')
-            continue;
-        auto p = line.find('=');
-        if (p != std::string::npos)
-            v[lower(trim(line.substr(0, p)))] = trim(line.substr(p + 1));
-    }
-    if (v.count("enabled")) {
-        auto x = lower(v["enabled"]);
-        c.enabled = x == "1" || x == "true" || x == "yes";
-    }
-    if (v.count("output_dir"))
-        c.output_dir = v["output_dir"];
-    if (v.count("segment_duration_seconds"))
-        c.segment_duration_seconds = std::stoul(v["segment_duration_seconds"]);
-    if (v.count("segment_size_mb"))
-        c.segment_size_mb = std::stoul(v["segment_size_mb"]);
-    if (v.count("max_queue_frames"))
-        c.max_queue_frames = std::stoul(v["max_queue_frames"]);
-    return true;
 }
 
 bool Mp4Recorder::start(const RecordingConfig& c, int w, int h, int fps) {

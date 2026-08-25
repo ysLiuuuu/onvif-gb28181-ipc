@@ -11,8 +11,8 @@ extern struct Namespace namespaces[];
 #include "auth.h"
 
 // 设备配置 - 可通过命令行参数修改
-static char device_xaddrs[256] = "http://192.168.137.2:8080/onvif/device_service";
-static int http_port = 8080;
+static char device_xaddrs[256] = "";
+static int http_port;
 
 // 导出给 discovery.c 使用
 char* g_device_xaddrs = device_xaddrs;

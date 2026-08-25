@@ -15,28 +15,9 @@
 #include <thread>
 #include <atomic>
 
-#include "RockchipCamera.hpp"
-#include "CameraConfig.h"
+#include "config/Config.h"
 #include "ZLMStreamer.hpp"
 #include "Mp4Recorder.hpp"
-
-struct StreamingConfig {
-    /* 摄像头参数 */
-    std::string device_path = CAM_DEVICE_PATH;
-    int width = CAM_WIDTH;
-    int height = CAM_HEIGHT;
-    int fps = CAM_FPS;
-    int buffer_count = CAM_BUFFER_COUNT;
-    int bps_target = CAM_BPS_TARGET;
-    int bps_max = CAM_BPS_MAX;
-    int bps_min = CAM_BPS_MIN;
-    int gop = CAM_GOP;
-    /* ZLMediaKit 流参数 */
-    int rtsp_port = RTSP_PORT;
-    std::string zlm_app = "live";
-    std::string zlm_stream = "main";
-    RecordingConfig recording;
-};
 
 class StreamingServer {
   public:

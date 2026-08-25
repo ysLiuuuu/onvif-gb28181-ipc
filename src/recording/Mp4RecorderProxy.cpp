@@ -1,27 +1,13 @@
 #include "Mp4Recorder.hpp"
-#include <algorithm>
-#include <cctype>
 #include <cerrno>
 #include <cstring>
 #include <fcntl.h>
-#include <fstream>
-#include <map>
 #include <spdlog/spdlog.h>
 #include <sys/socket.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
 namespace {
-std::string t(std::string s) {
-    auto ws = [](unsigned char c) { return std::isspace(c); };
-    s.erase(s.begin(), std::find_if_not(s.begin(), s.end(), ws));
-    s.erase(std::find_if_not(s.rbegin(), s.rend(), ws).base(), s.end());
-    return s;
-}
-std::string l(std::string s) {
-    std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return std::tolower(c); });
-    return s;
-}
 struct WireHeader {
     uint64_t pts_ms;
     uint32_t size;
@@ -32,40 +18,6 @@ struct WireHeader {
 Mp4Recorder::~Mp4Recorder() {
     stop();
 }
-bool Mp4Recorder::load_config(const std::string& path, RecordingConfig& c) {
-    std::ifstream f(path);
-    if (!f)
-        return false;
-    std::string line;
-    while (std::getline(f, line)) {
-        line = t(line);
-        if (line.empty() || line.front() == '#' || line.front() == ';' || line.front() == '[')
-            continue;
-        const auto p = line.find('=');
-        if (p == std::string::npos)
-            continue;
-        const std::string key = l(t(line.substr(0, p)));
-        const std::string value = t(line.substr(p + 1));
-        try {
-            if (key == "enabled") {
-                const auto x = l(value);
-                c.enabled = x == "1" || x == "true" || x == "yes";
-            } else if (key == "output_dir")
-                c.output_dir = value;
-            else if (key == "segment_duration_seconds")
-                c.segment_duration_seconds = static_cast<uint32_t>(std::stoul(value));
-            else if (key == "segment_size_mb")
-                c.segment_size_mb = static_cast<uint32_t>(std::stoul(value));
-            else if (key == "max_queue_frames")
-                c.max_queue_frames = std::stoul(value);
-        } catch (const std::exception& e) {
-            spdlog::error("[recording] invalid {}: {}", key, e.what());
-            return false;
-        }
-    }
-    return true;
-}
-
 bool Mp4Recorder::start(const RecordingConfig& c, int w, int h, int fps) {
     if (!c.enabled)
         return true;

@@ -3,31 +3,12 @@
  */
 
 #include "StreamingServer.hpp"
-#include "RockchipCamera.hpp"
-#include "CameraConfig.h"
+#include "mpp_encoder.h"
+#include "rga_converter.h"
+#include "v4l2_capture.h"
+
 #include <spdlog/spdlog.h>
 #include <chrono>
-
-static constexpr int MAX_QUEUE_DEPTH = 10; /* 丢帧阈值（帧数） */
-
-/* ── encoder config callback ──────────────────────────────── */
-static void encoder_config(MppEncCfg& cfg, int w, int h, int fps, int bps_t, int bps_max,
-                           int bps_min, int gop) {
-    mpp_enc_cfg_set_s32(cfg, "prep:width", w);
-    mpp_enc_cfg_set_s32(cfg, "prep:height", h);
-    mpp_enc_cfg_set_s32(cfg, "prep:format", MPP_FMT_YUV420SP);
-    mpp_enc_cfg_set_s32(cfg, "prep:hor_stride", ((w + 15) / 16) * 16);
-    mpp_enc_cfg_set_s32(cfg, "prep:ver_stride", h);
-    mpp_enc_cfg_set_s32(cfg, "rc:mode", MPP_ENC_RC_MODE_VBR);
-    mpp_enc_cfg_set_s32(cfg, "rc:bps_target", bps_t);
-    mpp_enc_cfg_set_s32(cfg, "rc:bps_max", bps_max);
-    mpp_enc_cfg_set_s32(cfg, "rc:bps_min", bps_min);
-    mpp_enc_cfg_set_s32(cfg, "rc:fps_in_num", fps);
-    mpp_enc_cfg_set_s32(cfg, "rc:fps_in_denom", 1);
-    mpp_enc_cfg_set_s32(cfg, "rc:fps_out_num", fps);
-    mpp_enc_cfg_set_s32(cfg, "rc:fps_out_denom", 1);
-    mpp_enc_cfg_set_s32(cfg, "rc:gop", gop);
-}
 
 /* =========================================================================
  * camera_thread_func
@@ -37,60 +18,85 @@ static void encoder_config(MppEncCfg& cfg, int w, int h, int fps, int bps_t, int
 void StreamingServer::camera_thread_func(const StreamingConfig& cfg) {
     spdlog::info("[camera] 线程启动 ({}x{} @{}fps)", cfg.width, cfg.height, cfg.fps);
 
-    auto camera = std::make_unique<RockchipCamera>();
-    if (!camera->init(cfg.width, cfg.height, cfg.device_path, cfg.buffer_count, MPP_FMT_YUV422_YUYV,
-                      cfg.fps)) {
-        spdlog::error("[camera] 初始化失败");
+    auto capture = V4l2Capture::create(cfg.device_path, cfg.width, cfg.height, cfg.fps);
+    if (!capture) {
+        spdlog::error("[camera] V4L2 采集器初始化失败");
         running_.store(false);
         return;
     }
 
-    auto config_fn = [&](MppEncCfg& c) {
-        encoder_config(c, cfg.width, cfg.height, cfg.fps, cfg.bps_target, cfg.bps_max, cfg.bps_min,
-                       cfg.gop);
-    };
-    if (!camera->config(config_fn)) {
-        spdlog::error("[camera] 编码器配置失败");
+    if (capture->width() != static_cast<uint32_t>(cfg.width) ||
+        capture->height() != static_cast<uint32_t>(cfg.height)) {
+        spdlog::error("[camera] V4L2 实际分辨率为 {}x{}，与配置的 {}x{} 不一致",
+                      capture->width(), capture->height(), cfg.width, cfg.height);
+        running_.store(false);
+        return;
+    }
+
+    auto encoder = MppH264Encoder::create(capture->width(), capture->height(), cfg.fps,
+                                          cfg.bps_target);
+    if (!encoder) {
+        spdlog::error("[camera] MPP H.264 编码器初始化失败");
+        running_.store(false);
+        return;
+    }
+
+    auto converter = RgaConverter::create(capture->width(), capture->height());
+    if (!converter) {
+        spdlog::error("[camera] RGA 转换器初始化失败");
         running_.store(false);
         return;
     }
 
     spdlog::info("[camera] 编码器就绪，开始采集循环");
 
-    uint64_t frame_idx = 0;
     uint64_t encoded = 0;
     uint64_t capture_us = 0;
     uint64_t encode_us = 0;
 
     while (running_.load()) {
         auto capture_begin = std::chrono::steady_clock::now();
-        auto frame = camera->capture(true);
+        uint32_t index = 0;
+        const bool dequeued = capture->dequeue(index, 1000);
         capture_us += std::chrono::duration_cast<std::chrono::microseconds>(
                           std::chrono::steady_clock::now() - capture_begin)
                           .count();
-        if (!frame) {
-            ++frame_idx;
+        if (!dequeued)
             continue;
-        }
 
+        const uint64_t timestamp_us = static_cast<uint64_t>(
+            std::chrono::duration_cast<std::chrono::microseconds>(
+                std::chrono::steady_clock::now().time_since_epoch())
+                .count());
         auto encode_begin = std::chrono::steady_clock::now();
-        auto packet = camera->encode(*frame);
+        const bool converted = converter->bgr_to_nv12(
+            capture->dma_fd(index), capture->pixel_stride(), encoder->input_dma_fd(),
+            encoder->input_stride(), encoder->input_height_stride());
+        bool keyframe = false;
+        auto packet = converted ? encoder->encode(timestamp_us, keyframe)
+                                : std::vector<uint8_t>();
         encode_us += std::chrono::duration_cast<std::chrono::microseconds>(
                          std::chrono::steady_clock::now() - encode_begin)
                          .count();
-        if (!packet || packet->length <= 0) {
-            ++frame_idx;
+
+        const bool queued = capture->queue(index);
+        if (!queued) {
+            spdlog::error("[camera] V4L2 缓冲区归还失败");
+            running_.store(false);
+            break;
+        }
+
+        if (packet.empty()) {
+            spdlog::warn("[camera] BGR->NV12 转换或 H.264 编码失败");
             continue;
         }
 
-        /* 时间戳：基于帧号推算（毫秒） */
-        uint64_t dts_ms = frame_idx * 1000 / static_cast<uint64_t>(cfg.fps);
-
-        /* 直接送帧给 ZLMediaKit，无需队列 */
-        streamer_.push_h264(packet->data.data(), packet->length, dts_ms, dts_ms);
-        recorder_.push_h264(packet->data.data(), packet->length, dts_ms);
+        /* 目标 media 模块使用微秒时间戳；ZLM 和录像接口使用毫秒。 */
+        const uint64_t timestamp_ms = timestamp_us / 1000;
+        streamer_.push_h264(packet.data(), static_cast<int>(packet.size()), timestamp_ms,
+                            timestamp_ms);
+        recorder_.push_h264(packet.data(), static_cast<int>(packet.size()), timestamp_ms);
         ++encoded;
-        ++frame_idx;
 
         if (encoded % 100 == 0) {
             spdlog::info("[camera] 已编码 {} 帧，平均采集 {:.1f}ms，平均转换+编码 {:.1f}ms",
@@ -139,13 +145,12 @@ bool StreamingServer::start(const std::string& /*bind_ip*/, const StreamingConfi
 }
 
 void StreamingServer::stop() {
-    if (!running_.exchange(false)) {
-        recorder_.stop();
-        return;
-    }
+    const bool was_running = running_.exchange(false);
     if (camera_thread_.joinable())
         camera_thread_.join();
     recorder_.stop();
+    if (!was_running)
+        return;
     streamer_.destroy();
     spdlog::info("[streaming] 已停止");
 }

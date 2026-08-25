@@ -1,11 +1,9 @@
 #include "GB28181Client.hpp"
+#include "xml/GB28181Xml.hpp"
 
 #include <algorithm>
 #include <cctype>
 #include <chrono>
-#include <cstring>
-#include <fstream>
-#include <map>
 #include <sstream>
 
 #include <arpa/inet.h>
@@ -27,15 +25,6 @@ std::string lower(std::string s) {
     return s;
 }
 
-std::string xml(const std::string& body, const std::string& tag) {
-    auto a = body.find("<" + tag + ">");
-    auto b = body.find("</" + tag + ">");
-    if (a == std::string::npos || b == std::string::npos || b < a)
-        return {};
-    a += tag.size() + 2;
-    return trim(body.substr(a, b - a));
-}
-
 std::string message_body(const osip_message_t* message) {
     osip_body_t* body = nullptr;
     if (!message || osip_message_get_body(message, 0, &body) != 0 || !body || !body->body)
@@ -43,58 +32,13 @@ std::string message_body(const osip_message_t* message) {
     return std::string(body->body, body->length);
 }
 
-bool method_is(const osip_message_t* message, const char* method) {
-    return message && message->sip_method && osip_strcasecmp(message->sip_method, method) == 0;
-}
 } // namespace
-
-bool GB28181Client::load_config(const std::string& path, GB28181Config& cfg) {
-    std::ifstream f(path);
-    if (!f)
-        return false;
-    std::map<std::string, std::string> kv;
-    std::string line;
-    while (std::getline(f, line)) {
-        line = trim(line);
-        if (line.empty() || line[0] == '#' || line[0] == ';' || line[0] == '[')
-            continue;
-        auto p = line.find('=');
-        if (p != std::string::npos)
-            kv[lower(trim(line.substr(0, p)))] = trim(line.substr(p + 1));
-    }
-    auto set = [&](const char* k, std::string& v) {
-        auto i = kv.find(k);
-        if (i != kv.end())
-            v = i->second;
-    };
-    set("server_ip", cfg.server_ip);
-    set("server_id", cfg.server_id);
-    set("domain", cfg.domain);
-    set("device_id", cfg.device_id);
-    set("channel_id", cfg.channel_id);
-    set("device_name", cfg.device_name);
-    set("manufacturer", cfg.manufacturer);
-    set("model", cfg.model);
-    set("password", cfg.password);
-    set("local_ip", cfg.local_ip);
-    set("transport", cfg.transport);
-    if (kv.count("enabled"))
-        cfg.enabled =
-            lower(kv["enabled"]) == "true" || kv["enabled"] == "1" || lower(kv["enabled"]) == "yes";
-    if (kv.count("server_port"))
-        cfg.server_port = static_cast<uint16_t>(std::stoi(kv["server_port"]));
-    if (kv.count("local_port"))
-        cfg.local_port = static_cast<uint16_t>(std::stoi(kv["local_port"]));
-    if (kv.count("expires"))
-        cfg.expires = std::stoi(kv["expires"]);
-    if (kv.count("keepalive"))
-        cfg.keepalive = std::stoi(kv["keepalive"]);
-    return true;
-}
 
 bool GB28181Client::start(const GB28181Config& cfg, StartRtp start_rtp, StopRtp stop_rtp) {
     if (running_)
         return true;
+
+    // 读取配置
     cfg_ = cfg;
     start_rtp_ = std::move(start_rtp);
     stop_rtp_ = std::move(stop_rtp);
@@ -103,6 +47,7 @@ bool GB28181Client::start(const GB28181Config& cfg, StartRtp start_rtp, StopRtp 
         return true;
     }
 
+    // 初始化eXosip
     context_ = eXosip_malloc();
     if (!context_ || eXosip_init(context_) != 0) {
         spdlog::error("[gb28181] eXosip initialization failed");
@@ -112,6 +57,7 @@ bool GB28181Client::start(const GB28181Config& cfg, StartRtp start_rtp, StopRtp 
         return false;
     }
 
+    // 绑定本地 SIP 端口
     const int protocol = lower(cfg_.transport) == "tcp" ? IPPROTO_TCP : IPPROTO_UDP;
     if (eXosip_listen_addr(context_, protocol, cfg_.local_ip.c_str(), cfg_.local_port, AF_INET,
                            0) != 0) {
@@ -121,6 +67,8 @@ bool GB28181Client::start(const GB28181Config& cfg, StartRtp start_rtp, StopRtp 
         context_ = nullptr;
         return false;
     }
+
+    // 配置设备 ID 和密码
     eXosip_set_user_agent(context_, "OrangePi-GB28181/2.0 eXosip2");
     if (eXosip_add_authentication_info(context_, cfg_.device_id.c_str(), cfg_.device_id.c_str(),
                                        cfg_.password.c_str(), nullptr, nullptr) != 0) {
@@ -131,6 +79,7 @@ bool GB28181Client::start(const GB28181Config& cfg, StartRtp start_rtp, StopRtp 
         return false;
     }
 
+    // 启动线程
     running_ = true;
     thread_ = std::thread(&GB28181Client::run, this);
     spdlog::info("[gb28181] eXosip2 SIP {}:{} -> {}:{} device={}", cfg_.local_ip, cfg_.local_port,
@@ -191,10 +140,7 @@ bool GB28181Client::send_xml(const std::string& body) {
 }
 
 void GB28181Client::send_keepalive() {
-    std::ostringstream body;
-    body << "<?xml version=\"1.0\"?>\r\n<Notify><CmdType>Keepalive</CmdType><SN>" << keepalive_sn_++
-         << "</SN><DeviceID>" << cfg_.device_id << "</DeviceID><Status>OK</Status></Notify>";
-    send_xml(body.str());
+    send_xml(gb28181::xml::make_keepalive(keepalive_sn_++, cfg_));
 }
 
 void GB28181Client::answer_message(int tid, int status) {
@@ -210,41 +156,25 @@ void GB28181Client::answer_message(int tid, int status) {
 void GB28181Client::handle_message(const eXosip_event_t& event) {
     answer_message(event.tid, 200);
     const auto body = message_body(event.request);
-    const auto cmd = xml(body, "CmdType");
-    const auto sn = xml(body, "SN");
-    if (cmd.empty())
+    std::string cmd;
+    std::string sn;
+    if (!gb28181::xml::parse_command(body, cmd, sn)) {
+        spdlog::warn("[gb28181] invalid MANSCDP XML");
         return;
+    }
 
-    std::ostringstream out;
     if (cmd == "Catalog") {
-        out << "<?xml version=\"1.0\" encoding=\"GB2312\"?>\r\n"
-               "<Response><CmdType>Catalog</CmdType><SN>"
-            << sn << "</SN><DeviceID>" << cfg_.device_id
-            << "</DeviceID><SumNum>1</SumNum><DeviceList Num=\"1\"><Item>"
-               "<DeviceID>"
-            << cfg_.channel_id << "</DeviceID><Name>" << cfg_.device_name << "</Name><Manufacturer>"
-            << cfg_.manufacturer << "</Manufacturer><Model>" << cfg_.model
-            << "</Model><Owner>Owner</Owner><CivilCode>" << cfg_.domain << "</CivilCode><Address>"
-            << cfg_.local_ip
-            << "</Address><Parental>0</Parental><SafetyWay>0</SafetyWay>"
-               "<RegisterWay>1</RegisterWay><Secrecy>0</Secrecy><Status>ON</Status>"
-               "</Item></DeviceList></Response>";
+        send_xml(gb28181::xml::make_catalog(sn, cfg_));
     } else if (cmd == "DeviceInfo" || cmd == "DeviceStatus") {
-        out << "<?xml version=\"1.0\"?>\r\n<Response><CmdType>" << cmd << "</CmdType><SN>" << sn
-            << "</SN><DeviceID>" << cfg_.device_id << "</DeviceID><Result>OK</Result>";
-        if (cmd == "DeviceInfo")
-            out << "<DeviceName>" << cfg_.device_name << "</DeviceName><Manufacturer>"
-                << cfg_.manufacturer << "</Manufacturer><Model>" << cfg_.model
-                << "</Model><Firmware>1.0.0</Firmware><Channel>1</Channel>";
-        else
-            out << "<Online>ONLINE</Online><Status>OK</Status><Encode>ON</Encode>"
-                   "<Record>OFF</Record>";
-        out << "</Response>";
+        if (cmd == "DeviceInfo") {
+            send_xml(gb28181::xml::make_device_info(sn, cfg_));
+        } else {
+            send_xml(gb28181::xml::make_device_status(sn, cfg_));
+        }
     } else {
         spdlog::debug("[gb28181] unsupported MANSCDP command {}", cmd);
         return;
     }
-    send_xml(out.str());
 }
 
 void GB28181Client::handle_invite(const eXosip_event_t& event) {
@@ -320,6 +250,7 @@ void GB28181Client::close_call() {
 }
 
 void GB28181Client::run() {
+    // 发送注册请求 远端ip port id都已经再config里面了 初始化的时候就传入了
     if (!send_register(cfg_.expires)) {
         running_ = false;
     }
@@ -333,6 +264,7 @@ void GB28181Client::run() {
         if (event) {
             switch (event->type) {
             case EXOSIP_REGISTRATION_SUCCESS:
+                // 平台返回 REGISTER 成功，标记已注册并立即发送一次 Keepalive。
                 if (!registered_.exchange(true)) {
                     spdlog::info("[gb28181] registration successful");
                     send_keepalive();
@@ -340,27 +272,29 @@ void GB28181Client::run() {
                 }
                 break;
             case EXOSIP_REGISTRATION_FAILURE:
+                // REGISTER 失败，清除注册状态并记录平台返回的 SIP 状态码。
                 registered_ = false;
                 spdlog::warn("[gb28181] registration failed: SIP {}",
                              event->response ? event->response->status_code : 0);
                 break;
             case EXOSIP_MESSAGE_NEW:
-                if (method_is(event->request, "MESSAGE"))
-                    handle_message(*event);
-                else
-                    answer_message(event->tid, 200);
+                // 平台下发 Catalog、DeviceInfo、DeviceStatus 等 MANSCDP XML 命令。
+                handle_message(*event);
                 break;
             case EXOSIP_CALL_INVITE:
+                // 平台请求开始推流，由 handle_invite() 应答并通知 ZLMediaKit 输出 RTP。
                 handle_invite(*event);
                 break;
             case EXOSIP_CALL_CLOSED:
             case EXOSIP_CALL_CANCELLED:
             case EXOSIP_CALL_RELEASED:
+                // 平台结束或取消会话，停止当前 SSRC 对应的 RTP 输出。
                 close_call();
                 break;
             default:
                 break;
             }
+            // eXosip2 事件使用完成后必须释放。
             eXosip_event_free(event);
         }
 

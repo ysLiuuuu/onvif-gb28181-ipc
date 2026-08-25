@@ -18,4 +18,4 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - GB28181 SIP registration, catalog handling and PS/RTP media sending.
 - Isolated segmented MP4 recording worker.
 - ARM64 cross-compilation and Orange Pi deployment scripts.
-- JSON configuration validation and a sanitized public configuration template.
+- Default runtime parameters and reproducible ARM64 deployment defaults.
