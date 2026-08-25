@@ -14,12 +14,10 @@
  *     │       └── ZLMediaKit 内部线程: RTSP server (port 8554)
  *     └── waitpid / signal handling
  *
- * 用法: ./onvif_server [app_config.json]
+ * 用法: ./onvif_server
  */
 
 #include <cstdio>
-#include <cstdlib>
-#include <cstring>
 #include <csignal>
 #include <unistd.h>
 #include <sys/wait.h>
@@ -28,13 +26,11 @@
 
 #include "streaming/StreamingServer.hpp"
 #include "gb28181/GB28181Client.hpp"
-#include "config/AppConfig.hpp"
+#include "config/Config.h"
 
 /* onvif_process_run() 在纯 C 文件 src/onvif/onvif_main.c 中实现 */
 extern "C" {
 void onvif_process_run(const char* ip, int port, const char* username, const char* password);
-void onvif_set_media_config(int width, int height, int fps, int bitrate_kbps, int gop,
-                            int rtsp_port, const char* app, const char* stream);
 }
 
 /* =========================================================================
@@ -49,31 +45,16 @@ static void sig_handler(int /*sig*/) {
 /* =========================================================================
  * main
  * ========================================================================= */
-int main(int argc, char* argv[]) {
-    if (argc > 2) {
-        std::fprintf(stderr, "Usage: %s [app_config.json]\n", argv[0]);
-        return 2;
-    }
-    const std::string config_path = (argc == 2) ? argv[1] : "app_config.json";
-    AppConfig config;
-    std::string config_error;
-    if (!AppConfigLoader::load(config_path, config, config_error)) {
-        spdlog::error("Invalid configuration '{}': {}", config_path, config_error);
-        return 2;
-    }
-
-    const char* ip = config.device_ip.c_str();
-    onvif_set_media_config(config.streaming.width, config.streaming.height, config.streaming.fps,
-                           config.streaming.bps_target / 1000, config.streaming.gop,
-                           config.streaming.rtsp_port, config.streaming.zlm_app.c_str(),
-                           config.streaming.zlm_stream.c_str());
+int main() {
+    StreamingConfig streaming_config;
+    RecordingConfig recording_config;
+    GB28181Config gb28181_config;
 
     spdlog::info("Starting ONVIF Device Server");
-    spdlog::info("  Device IP   : {}", ip);
-    spdlog::info("  Config      : {}", config_path);
-    spdlog::info("  HTTP port   : {}", config.onvif.http_port);
-    spdlog::info("  RTSP port   : {}", config.streaming.rtsp_port);
-    spdlog::info("  Auth user   : {}", config.onvif.username);
+    spdlog::info("  Device IP   : {}", CONFIG_DEVICE_IP);
+    spdlog::info("  HTTP port   : {}", CONFIG_ONVIF_HTTP_PORT);
+    spdlog::info("  RTSP port   : {}", streaming_config.rtsp_port);
+    spdlog::info("  Auth user   : {}", CONFIG_ONVIF_USERNAME);
 
     /* ── fork: 子进程 = ONVIF，父进程 = streaming ─────── */
     pid_t pid = fork();
@@ -84,8 +65,9 @@ int main(int argc, char* argv[]) {
 
     if (pid == 0) {
         /* ── 子进程: ONVIF 协议（HTTP + UDP Discovery） ── */
-        onvif_process_run(ip, config.onvif.http_port, config.onvif.username.c_str(),
-                          config.onvif.password.c_str());
+        //启动 ONVIF 服务,阻塞运行直到收到 SIGTERM 信号
+        onvif_process_run(CONFIG_DEVICE_IP, CONFIG_ONVIF_HTTP_PORT, CONFIG_ONVIF_USERNAME,
+                          CONFIG_ONVIF_PASSWORD);
         return 0;
     }
 
@@ -93,21 +75,24 @@ int main(int argc, char* argv[]) {
     std::signal(SIGINT, sig_handler);
     std::signal(SIGTERM, sig_handler);
 
+    // 初始化 ZLMediaKit 流媒体环境
     StreamingServer srv;
-    if (!srv.start(ip, config.streaming)) {
+    if (!srv.start(CONFIG_DEVICE_IP, streaming_config)) {
         spdlog::error("Failed to start streaming server");
         kill(pid, SIGTERM);
         waitpid(pid, nullptr, 0);
         return 1;
     }
 
-    if (!srv.start_recording(config.recording)) {
+    // 启动录像功能
+    if (!srv.start_recording(recording_config)) {
         spdlog::error("[recording] startup failed; streaming remains available");
     }
 
+    // 启动 GB28181 客户端
     GB28181Client gb;
     if (!gb.start(
-            config.gb28181,
+            gb28181_config,
             [&srv](const std::string& host, uint16_t port, const std::string& ssrc, bool tcp) {
                 srv.start_gb28181_rtp(host, port, ssrc, tcp);
             },

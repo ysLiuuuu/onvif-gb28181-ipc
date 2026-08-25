@@ -18,7 +18,6 @@ __pycache__/
 *.py[cod]
 
 # Local runtime configuration and generated dependency prefixes
-config/app_config.json
 third_party/ZLMediaKit-src/
 third_party/ZLMediaKit-build/
 third_party/zlmediakit/

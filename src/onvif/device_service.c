@@ -14,33 +14,11 @@
 #include "soapH.h"
 #include <stdio.h>
 #include <string.h>
-#include "CameraConfig.h"
+#include "config/Config.h"
 #include <time.h> // GetSystemDateAndTime 读取系统时间用
 
 // 从 main.c 导入的设备 HTTP 地址(需要从中提取 host:port,拼其他服务端点)
 extern char* g_device_xaddrs;
-
-/* 由统一 JSON 配置在 fork 前设置，ONVIF 子进程继承这些值。 */
-static int g_media_width = CAM_WIDTH;
-static int g_media_height = CAM_HEIGHT;
-static int g_media_fps = CAM_FPS;
-static int g_media_bitrate_kbps = CAM_BPS_TARGET / 1000;
-static int g_media_gop = CAM_GOP;
-static int g_rtsp_port = RTSP_PORT;
-static char g_rtsp_app[64] = "live";
-static char g_rtsp_stream[64] = "main";
-
-void onvif_set_media_config(int width, int height, int fps, int bitrate_kbps, int gop,
-                            int rtsp_port, const char* app, const char* stream) {
-    g_media_width = width;
-    g_media_height = height;
-    g_media_fps = fps;
-    g_media_bitrate_kbps = bitrate_kbps;
-    g_media_gop = gop;
-    g_rtsp_port = rtsp_port;
-    snprintf(g_rtsp_app, sizeof(g_rtsp_app), "%s", app);
-    snprintf(g_rtsp_stream, sizeof(g_rtsp_stream), "%s", stream);
-}
 
 // =========================================================================
 // __tds__GetDeviceInformation —— 返回设备基本信息(厂商/型号/固件/序列号)
@@ -165,13 +143,13 @@ __trt__GetProfiles(struct soap* soap, struct _trt__GetProfiles* trt__GetProfiles
     vsc->UseCount = 1;
     vsc->SourceToken = "video_source_0"; // 指向实际的视频源硬件
 
-    // Bounds 与板端当前采集配置保持一致（CAM_WIDTHxCAM_HEIGHT）。
+    // Bounds 与统一配置中的采集分辨率保持一致。
     struct tt__IntRectangle* bounds =
         (struct tt__IntRectangle*)soap_malloc(soap, sizeof(struct tt__IntRectangle));
     bounds->x = 0;
     bounds->y = 0;
-    bounds->width = g_media_width;
-    bounds->height = g_media_height;
+    bounds->width = CONFIG_CAMERA_WIDTH;
+    bounds->height = CONFIG_CAMERA_HEIGHT;
     vsc->Bounds = bounds;
     vsc->__size = 0;
     vsc->Extension = NULL;
@@ -188,11 +166,11 @@ __trt__GetProfiles(struct soap* soap, struct _trt__GetProfiles* trt__GetProfiles
     vec->UseCount = 1;
     vec->Encoding = tt__VideoEncoding__H264;
 
-    // Resolution: CAM_WIDTHxCAM_HEIGHT
+    // Resolution: 统一配置中的采集分辨率
     struct tt__VideoResolution* resolution =
         (struct tt__VideoResolution*)soap_malloc(soap, sizeof(struct tt__VideoResolution));
-    resolution->Width = g_media_width;
-    resolution->Height = g_media_height;
+    resolution->Width = CONFIG_CAMERA_WIDTH;
+    resolution->Height = CONFIG_CAMERA_HEIGHT;
     vec->Resolution = resolution;
 
     vec->Quality = 4.0f; // 质量(1-5,典型值 4)
@@ -200,15 +178,15 @@ __trt__GetProfiles(struct soap* soap, struct _trt__GetProfiles* trt__GetProfiles
     // RateControl:帧率 25fps,码率 4096 kbps
     struct tt__VideoRateControl* rate =
         (struct tt__VideoRateControl*)soap_malloc(soap, sizeof(struct tt__VideoRateControl));
-    rate->FrameRateLimit = g_media_fps;
+    rate->FrameRateLimit = CONFIG_CAMERA_FPS;
     rate->EncodingInterval = 1;
-    rate->BitrateLimit = g_media_bitrate_kbps;
+    rate->BitrateLimit = (CONFIG_ENCODER_BITRATE_TARGET / 1000);
     vec->RateControl = rate;
 
     // H.264 配置:GOP 长度 50,Main Profile
     struct tt__H264Configuration* h264 =
         (struct tt__H264Configuration*)soap_malloc(soap, sizeof(struct tt__H264Configuration));
-    h264->GovLength = g_media_gop;
+    h264->GovLength = CONFIG_ENCODER_GOP;
     h264->H264Profile = tt__H264Profile__Main;
     vec->H264 = h264;
     vec->MPEG4 = NULL;
@@ -260,22 +238,22 @@ static void fill_video_encoder_config(struct soap* soap,
 
     struct tt__VideoResolution* res =
         (struct tt__VideoResolution*)soap_malloc(soap, sizeof(struct tt__VideoResolution));
-    res->Width = g_media_width;
-    res->Height = g_media_height;
+    res->Width = CONFIG_CAMERA_WIDTH;
+    res->Height = CONFIG_CAMERA_HEIGHT;
     vec->Resolution = res;
 
     vec->Quality = 4.0f;
 
     struct tt__VideoRateControl* rate =
         (struct tt__VideoRateControl*)soap_malloc(soap, sizeof(struct tt__VideoRateControl));
-    rate->FrameRateLimit = g_media_fps;
+    rate->FrameRateLimit = CONFIG_CAMERA_FPS;
     rate->EncodingInterval = 1;
-    rate->BitrateLimit = g_media_bitrate_kbps;
+    rate->BitrateLimit = (CONFIG_ENCODER_BITRATE_TARGET / 1000);
     vec->RateControl = rate;
 
     struct tt__H264Configuration* h264 =
         (struct tt__H264Configuration*)soap_malloc(soap, sizeof(struct tt__H264Configuration));
-    h264->GovLength = g_media_gop;
+    h264->GovLength = CONFIG_ENCODER_GOP;
     h264->H264Profile = tt__H264Profile__Main;
     vec->H264 = h264;
     vec->MPEG4 = NULL;
@@ -309,8 +287,8 @@ static void fill_video_source_config(struct soap* soap, struct tt__VideoSourceCo
         (struct tt__IntRectangle*)soap_malloc(soap, sizeof(struct tt__IntRectangle));
     bounds->x = 0;
     bounds->y = 0;
-    bounds->width = g_media_width;
-    bounds->height = g_media_height;
+    bounds->width = CONFIG_CAMERA_WIDTH;
+    bounds->height = CONFIG_CAMERA_HEIGHT;
     vsc->Bounds = bounds;
     vsc->__size = 0;
     vsc->Extension = NULL;
@@ -375,12 +353,12 @@ __trt__GetVideoSources(struct soap* soap, struct _trt__GetVideoSources* trt__Get
     struct tt__VideoSource* vs = &trt__GetVideoSourcesResponse->VideoSources[0];
     memset(vs, 0, sizeof(*vs));
     vs->token = "video_source_0";
-    vs->Framerate = (float)g_media_fps;
+    vs->Framerate = (float)CONFIG_CAMERA_FPS;
 
     struct tt__VideoResolution* res =
         (struct tt__VideoResolution*)soap_malloc(soap, sizeof(struct tt__VideoResolution));
-    res->Width = g_media_width;
-    res->Height = g_media_height;
+    res->Width = CONFIG_CAMERA_WIDTH;
+    res->Height = CONFIG_CAMERA_HEIGHT;
     vs->Resolution = res;
     vs->Imaging = NULL;
     vs->Extension = NULL;
@@ -458,8 +436,8 @@ __trt__GetStreamUri(struct soap* soap, struct _trt__GetStreamUri* trt__GetStream
         snprintf(host, sizeof(host), "%.*s", host_port_len, p);
 
     // ZLMediaKit 媒体源使用 app=live、stream=main。
-    snprintf(rtsp_uri, sizeof(rtsp_uri), "rtsp://%s:%d/%s/%s", host, g_rtsp_port, g_rtsp_app,
-             g_rtsp_stream);
+    snprintf(rtsp_uri, sizeof(rtsp_uri), "rtsp://%s:%d/%s/%s", host, CONFIG_RTSP_PORT, CONFIG_RTSP_APP,
+             CONFIG_RTSP_STREAM);
 
     struct tt__MediaUri* media_uri =
         (struct tt__MediaUri*)soap_malloc(soap, sizeof(struct tt__MediaUri));
@@ -767,8 +745,8 @@ SOAP_FMAC5 int SOAP_FMAC6 __trt__GetVideoEncoderConfigurationOptions(
     const int NUM_RES = 1;
     struct tt__VideoResolution* resolutions = (struct tt__VideoResolution*)soap_malloc(
         soap, sizeof(struct tt__VideoResolution) * NUM_RES);
-    resolutions[0].Width = g_media_width;
-    resolutions[0].Height = g_media_height;
+    resolutions[0].Width = CONFIG_CAMERA_WIDTH;
+    resolutions[0].Height = CONFIG_CAMERA_HEIGHT;
 
     // H264 profiles 列表：Baseline / Main / High
     const int NUM_PROF = 1;
@@ -790,8 +768,8 @@ SOAP_FMAC5 int SOAP_FMAC6 __trt__GetVideoEncoderConfigurationOptions(
     memset(h264_opts, 0, sizeof(*h264_opts));
     h264_opts->__sizeResolutionsAvailable = NUM_RES;
     h264_opts->ResolutionsAvailable = resolutions;
-    h264_opts->GovLengthRange = MAKE_RANGE(g_media_gop, g_media_gop);
-    h264_opts->FrameRateRange = MAKE_RANGE(g_media_fps, g_media_fps);
+    h264_opts->GovLengthRange = MAKE_RANGE(CONFIG_ENCODER_GOP, CONFIG_ENCODER_GOP);
+    h264_opts->FrameRateRange = MAKE_RANGE(CONFIG_CAMERA_FPS, CONFIG_CAMERA_FPS);
     h264_opts->EncodingIntervalRange = MAKE_RANGE(1, 1); // 固定 1
     h264_opts->__sizeH264ProfilesSupported = NUM_PROF;
     h264_opts->H264ProfilesSupported = h264_profiles;
@@ -867,8 +845,8 @@ SOAP_FMAC5 int SOAP_FMAC6 __trt__GetVideoSourceConfigurationOptions(
     resp->Options->BoundsRange = soap_malloc(soap, sizeof(*resp->Options->BoundsRange));
     resp->Options->BoundsRange->XRange = fixed_range(soap, 0);
     resp->Options->BoundsRange->YRange = fixed_range(soap, 0);
-    resp->Options->BoundsRange->WidthRange = fixed_range(soap, g_media_width);
-    resp->Options->BoundsRange->HeightRange = fixed_range(soap, g_media_height);
+    resp->Options->BoundsRange->WidthRange = fixed_range(soap, CONFIG_CAMERA_WIDTH);
+    resp->Options->BoundsRange->HeightRange = fixed_range(soap, CONFIG_CAMERA_HEIGHT);
     resp->Options->__sizeVideoSourceTokensAvailable = 1;
     resp->Options->VideoSourceTokensAvailable = soap_malloc(soap, sizeof(char*));
     resp->Options->VideoSourceTokensAvailable[0] = "video_source_0";

@@ -11,12 +11,12 @@ Orange Pi 5 Plus (RK3588 / aarch64) 开发。项目将 ONVIF 设备管理、GB28
 
 - ONVIF Device/Media 服务和 WS-Discovery 设备发现
 - V4L2 摄像头采集
-- RGA DMA-BUF YUYV → NV12 格式转换
+- RGA DMA-BUF BGR24 → NV12 格式转换
 - Rockchip MPP H.264 硬件编码
 - 基于 ZLMediaKit C++ API 的 RTSP 推流
 - GB28181 SIP REGISTER、Keepalive、Catalog、INVITE/BYE 和 PS/RTP 推流
 - 独立录像进程进行分段 MP4 封装，不阻塞摄像头和网络推流
-- JSON 配置校验、ARM64 交叉编译和板端部署脚本
+- 固定默认参数、ARM64 交叉编译和板端部署脚本
 
 ## 系统结构
 
@@ -40,19 +40,18 @@ main process
 | 路径 | 内容 |
 | --- | --- |
 | `src/onvif` | gSOAP ONVIF Device/Media/Discovery 实现 |
-| `src/camera` | Rockchip 摄像头采集、RGA 转换和 MPP 编码 |
+| `src/media` | V4L2 摄像头采集、RGA 转换和 MPP H.264 编码 |
 | `src/streaming` | ZLMediaKit RTSP 与 GB28181 媒体输出 |
+| `src/gb28181/xml` | GB28181 MANSCDP XML 解析和组装 |
 | `src/recording` | MP4 录像库、主进程代理和 worker |
-| `src/config` | JSON 配置结构和校验 |
-| `config` | 脱敏配置模板 |
-| `docs` | 配置、GB28181 和录像说明 |
+| `third_party/tinyxml2` | GB28181 MANSCDP XML 解析和构造库 |
+| `docs` | 运行参数、GB28181 和录像说明 |
 | `scripts` | SIP、FFmpeg、ZLMediaKit 依赖构建脚本 |
-| `third_party/camera_source` | 摄像头源代码 |
 | `third_party/spdlog` | 日志库头文件 |
 | `gsoap` | gSOAP 引擎、ONVIF schema 和生成代码 |
 
 下载的 ZLMediaKit、FFmpeg、eXosip2/libosip2 及其 ARM64 产物不提交到
-仓库；构建脚本会在本地 `third_party/` 下生成它们。
+仓库；TinyXML-2 作为源码依赖随工程编译。
 
 ## 硬件和工具链
 
@@ -67,12 +66,6 @@ main process
 sysroot。
 
 ## 构建
-
-先准备本地配置：
-
-```bash
-cp config/app_config.example.json config/app_config.json
-```
 
 然后执行一键 ARM64 构建：
 
@@ -113,7 +106,7 @@ cp config/app_config.example.json config/app_config.json
 
 ```bash
 cd ~
-LD_LIBRARY_PATH="$PWD" ./onvif_server app_config.json
+LD_LIBRARY_PATH="$PWD" ./onvif_server
 ```
 
 默认服务地址：
@@ -124,25 +117,17 @@ Discovery:  UDP 3702 / 239.255.255.250
 RTSP:       rtsp://<device-ip>:8554/live/main
 ```
 
-## 配置
+## 运行参数
 
-完整说明见 [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md)。GB28181 和录像
-分别见 [`docs/GB28181.md`](docs/GB28181.md) 与
+工程不再读取外部 JSON 配置。设备 IP、ONVIF、摄像头、编码、RTSP、GB28181
+和录像参数，以及 `StreamingConfig`、`RecordingConfig`、`GB28181Config`
+结构体，统一定义在 [`config/Config.h`](config/Config.h) 中。
+
+GB28181 默认已启用，需要在 [`config/Config.h`](config/Config.h) 中填写并核对平台参数。
+
+详细说明见 [`docs/GB28181.md`](docs/GB28181.md) 与
 [`docs/RECORDING.md`](docs/RECORDING.md)。
 
-公开仓库只提供 [`config/app_config.example.json`](config/app_config.example.json)。
-请复制为 `config/app_config.json` 后填写实际设备地址、平台地址和密码；
-本地配置默认被 Git 忽略。
-
-## 测试
-
-GB28181 可使用本地模拟平台做端到端验证：
-
-```bash
-python3 tests/mock_gb28181_platform.py 192.168.137.25
-```
-
-该测试覆盖 REGISTER/Digest、Keepalive、Catalog、INVITE、PS/RTP 和 BYE。
 真实摄像头、Rockchip MPP/RGA 和目标板环境是运行时前提，PC 上不能直接
 替代板端硬件完成完整视频链路测试。
 

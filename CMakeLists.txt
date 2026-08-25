@@ -35,9 +35,15 @@ set(SDK_LIB_PATH "${OPI_SYSROOT}/usr/lib/aarch64-linux-gnu")
 # MPP 源码树（含 osal/inc/mpp_mem.h 等内部头文件）
 set(MPP_SOURCE_PATH "/home/lys/mpp-develop")
 
+# 本工程内置的 V4L2 + RGA + MPP media 实现。
+
+# TinyXML-2：GB28181 MANSCDP XML 解析与构造。
+add_library(tinyxml2 STATIC third_party/tinyxml2/tinyxml2.cpp)
+target_include_directories(tinyxml2 PUBLIC ${CMAKE_SOURCE_DIR}/third_party/tinyxml2)
+
 # ZLMediaKit（源码级 C++ 集成）
 #   源码树：third_party/ZLMediaKit-src/   (build_zlm.sh 克隆)
-#   库   ：third_party/zlmediakit/lib/     (build_zlm.sh 编译产物)
+#   库   ：third_party/ZLMediaKit-src/release/ (build_zlm.sh 编译产物)
 set(ZLM_SRC   "${CMAKE_SOURCE_DIR}/third_party/ZLMediaKit-src")
 set(ZLM_BUILD "${CMAKE_SOURCE_DIR}/third_party/ZLMediaKit-build")
 set(ZLM_RELEASE "${ZLM_SRC}/release/linux/Release")
@@ -54,33 +60,6 @@ add_definitions(-DWITH_OPENSSL -DWITH_DOM)
 # =============================================================
 find_package(OpenSSL REQUIRED)
 find_package(Threads REQUIRED)
-
-# =============================================================
-# 4. 第三方静态库：camera_source
-# =============================================================
-add_library(cam_source STATIC
-    third_party/camera_source/camera_source.c
-    third_party/camera_source/mpi_enc_utils.c
-    third_party/camera_source/mpi_dec_utils.c
-    third_party/camera_source/mpp_enc_roi_utils.c
-    third_party/camera_source/mpp_opt.c
-    third_party/camera_source/utils.c
-    third_party/camera_source/dictionary.c
-    third_party/camera_source/iniparser.c
-)
-
-target_include_directories(cam_source PUBLIC
-    ${CMAKE_SOURCE_DIR}/third_party/camera_source
-    ${SIP_PREFIX}/include
-    ${MPP_SOURCE_PATH}/inc
-    ${MPP_SOURCE_PATH}/osal/inc
-    ${MPP_SOURCE_PATH}/mpp/inc             # mpp_internal.h
-    ${MPP_SOURCE_PATH}/mpp/base/inc        # mpp_trie.h
-    ${MPP_SOURCE_PATH}/utils               # mpp_enc_args.h
-    ${MPP_SOURCE_PATH}/kmpp/base/inc       # kmpp_obj_func.h
-    ${SDK_INC_PATH}/rockchip
-    ${SDK_INC_PATH}
-)
 
 # =============================================================
 # 5. 源文件列表
@@ -100,10 +79,11 @@ set(ONVIF_SOURCES
     gsoap/generated/onvif_server_stubs.c
 )
 
-# ── 摄像头采集/编码层 (C++) ───────────────────────────────────
-set(CAMERA_SOURCES
-    src/camera/Camera.cpp
-    src/camera/RockchipCamera.cpp
+# ── 摄像头采集/编码层 ───────────────────────────────────────
+set(MEDIA_SOURCES
+    src/media/mpp_encoder.cpp
+    src/media/rga_converter.cpp
+    src/media/v4l2_capture.cpp
 )
 
 # ── ONVIF 媒体的 RTSP 推流层 (C++) — ZLMediaKit ─────────────
@@ -118,6 +98,7 @@ set(RECORDING_SOURCES
 
 add_library(mp4_recorder SHARED ${RECORDING_SOURCES})
 target_include_directories(mp4_recorder PRIVATE
+    ${CMAKE_SOURCE_DIR}
     ${CMAKE_SOURCE_DIR}/src/recording
     ${CMAKE_SOURCE_DIR}/third_party/spdlog
     ${FFMPEG_PREFIX}/include
@@ -134,11 +115,14 @@ target_link_libraries(mp4_recorder PRIVATE
 target_link_options(mp4_recorder PRIVATE -Wl,--exclude-libs=ALL -Wl,-Bsymbolic)
 
 add_executable(mp4_recorder_worker src/recording/Mp4RecorderWorker.cpp)
-target_include_directories(mp4_recorder_worker PRIVATE ${CMAKE_SOURCE_DIR}/src/recording)
+target_include_directories(mp4_recorder_worker PRIVATE
+    ${CMAKE_SOURCE_DIR}
+    ${CMAKE_SOURCE_DIR}/src/recording)
 target_link_libraries(mp4_recorder_worker PRIVATE mp4_recorder)
 
 set(GB28181_SOURCES
     src/gb28181/GB28181Client.cpp
+    src/gb28181/xml/GB28181Xml.cpp
 )
 
 set(RECORDING_PROXY_SOURCES
@@ -150,37 +134,30 @@ set(RECORDING_PROXY_SOURCES
 # =============================================================
 add_executable(onvif_server
     src/main.cpp
-    src/config/AppConfig.cpp
     ${ONVIF_SOURCES}
-    ${CAMERA_SOURCES}
+    ${MEDIA_SOURCES}
     ${STREAMING_SOURCES}
     ${RECORDING_PROXY_SOURCES}
     ${GB28181_SOURCES}
 )
-# ZLM's bundled jsoncpp archive was built as C++11. Compile only the loader
-# without C++17 string_view overloads so its ABI matches that archive.
-set_source_files_properties(src/config/AppConfig.cpp PROPERTIES
-    COMPILE_OPTIONS "-std=gnu++14")
-
 # =============================================================
 # 7. 头文件路径
 # =============================================================
 target_include_directories(onvif_server PRIVATE
     # gSOAP / ONVIF
     ${CMAKE_SOURCE_DIR}/src/onvif
+    ${CMAKE_SOURCE_DIR}
     ${CMAKE_SOURCE_DIR}/gsoap/generated
     ${CMAKE_SOURCE_DIR}/gsoap/engine
     ${CMAKE_SOURCE_DIR}/gsoap/plugins
     ${CMAKE_SOURCE_DIR}/gsoap/plugins/import
-    # Camera / Streaming
-    ${CMAKE_SOURCE_DIR}/src/camera
+    # Camera configuration / Streaming
+    ${CMAKE_SOURCE_DIR}/src/media
     ${CMAKE_SOURCE_DIR}/src/streaming
     ${CMAKE_SOURCE_DIR}/src/gb28181
     ${CMAKE_SOURCE_DIR}/src/recording
-    ${CMAKE_SOURCE_DIR}/src/config
     # 第三方
     ${CMAKE_SOURCE_DIR}/third_party/spdlog          # spdlog/spdlog.h
-    ${CMAKE_SOURCE_DIR}/third_party/camera_source
     ${SIP_PREFIX}/include
     ${FFMPEG_PREFIX}/include
     # MPP & RGA
@@ -212,10 +189,9 @@ target_link_libraries(onvif_server PRIVATE
     # gSOAP / ONVIF
     OpenSSL::SSL
     OpenSSL::Crypto
-    # Camera
+    # MPP / RGA media pipeline
     rockchip_mpp
     rga
-    cam_source
     # Streaming — ZLMediaKit C++ 库（层次②源码级集成）
     -Wl,--start-group
     ${ZLM_RELEASE}/libzlmediakit.a
@@ -230,6 +206,7 @@ target_link_libraries(onvif_server PRIVATE
     ${SIP_PREFIX}/lib/libeXosip2.a
     ${SIP_PREFIX}/lib/libosip2.a
     ${SIP_PREFIX}/lib/libosipparser2.a
+    tinyxml2
     resolv
     # 系统
     Threads::Threads
@@ -244,7 +221,7 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_SOURCE_DIR}/bin)
 
 message(STATUS "Configured OnvifIPC ${PROJECT_VERSION} for ${CMAKE_SYSTEM_NAME} / ${CMAKE_SYSTEM_PROCESSOR}")
 message(STATUS "  ONVIF sources    : ${CMAKE_SOURCE_DIR}/src/onvif/")
-message(STATUS "  Camera sources   : ${CMAKE_SOURCE_DIR}/src/camera/")
+message(STATUS "  Media sources    : ${CMAKE_SOURCE_DIR}/src/media/")
 message(STATUS "  Streaming sources: ${CMAKE_SOURCE_DIR}/src/streaming/")
 message(STATUS "  ZLMediaKit       : ${ZLM_RELEASE}/libzlmediakit.a")
 message(STATUS "  MPP source       : ${MPP_SOURCE_PATH}")

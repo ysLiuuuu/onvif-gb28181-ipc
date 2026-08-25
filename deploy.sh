@@ -61,7 +61,6 @@ ssh "$HOST" "pkill -9 onvif_server 2>/dev/null || true"
 # 4) 推送(远端 shell 会把 ~ 展开成 home)
 echo "==> scp 推送中..."
 scp "$LOCAL_BIN" "$HOST:$REMOTE_FILE"
-scp "config/app_config.json" "$HOST:$REMOTE_DIR/app_config.json"
 scp "$ZLM_RUNTIME_LIB" "$HOST:$REMOTE_DIR/libZLToolKit.so"
 scp "$RECORDER_RUNTIME_LIB" "$HOST:$REMOTE_DIR/libmp4_recorder.so"
 scp "$RECORDER_WORKER" "$HOST:$REMOTE_DIR/mp4_recorder_worker"
@@ -73,4 +72,4 @@ echo "==> 远端 chmod +x 并核对..."
 ssh "$HOST" "chmod +x $REMOTE_FILE $REMOTE_DIR/mp4_recorder_worker && ls -lh $REMOTE_FILE $REMOTE_DIR/libZLToolKit.so $REMOTE_DIR/mp4_recorder_worker"
 
 echo "==> 完成 ✅"
-echo "    板子上运行: ssh $HOST 'cd $REMOTE_DIR && LD_LIBRARY_PATH=$REMOTE_DIR $REMOTE_FILE app_config.json'"
+echo "    板子上运行: ssh $HOST 'cd $REMOTE_DIR && LD_LIBRARY_PATH=$REMOTE_DIR $REMOTE_FILE'"
